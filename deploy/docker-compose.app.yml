@@ -81,6 +81,13 @@ services:
     volumes:
       - ../data/workspace:/app/data/workspace
       - ../data/seed:/app/data/seed
+      # FIX dokumen tidak terdaftar: `documents.json` (manifest 11 dokumen)
+      # dibaca dari DATA_DIR/generated (lib/db/paths.ts:14-15) oleh
+      # ensureDocuments() (lib/db/migrate.ts:85-100). Tanpa mount ini container
+      # membaca salinan di IMAGE yang dibangun dengan SEED_PROFILE=none →
+      # manifest kosong (0 dokumen) → hanya sebagian dokumen yang pernah
+      # terdaftar. Mount dari host membuat manifest selalu = sumber di VPS.
+      - ../data/generated:/app/data/generated
       # FIX 409: `analytics.db` (seed DB, di-ATTACH sebagai schema `seed`) TIDAK
       # ikut ke dalam image saat build dengan SEED_PROFILE=none — postbuild
       # (scripts/copy-standalone.mjs) membuangnya, sehingga ensureWorkspaceReady()
