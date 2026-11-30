@@ -64,6 +64,14 @@ services:
     volumes:
       - ../data/workspace:/app/data/workspace
       - ../data/seed:/app/data/seed
+      # FIX 409: `analytics.db` (seed DB, di-ATTACH sebagai schema `seed`) TIDAK
+      # ikut ke dalam image saat build dengan SEED_PROFILE=none — postbuild
+      # (scripts/copy-standalone.mjs) membuangnya, sehingga ensureWorkspaceReady()
+      # (lib/db/migrate.ts:208-214) melempar 409 "Dataset seed tidak tersedia" dan
+      # SEMUA endpoint data (meta/sources/datasets/settings/query) ikut mati.
+      # Mount dari host membuat data tetap di VPS dan tidak bergantung isi image;
+      # read-only karena seed hanya dibaca (lib/db/client.ts:52-70).
+      - ../data/analytics.db:/app/data/analytics.db:ro
 
     # Loopback host saja: verifikasi lokal. Trafik publik masuk lewat Caddy
     # yang menjangkau container ini sebagai `tanyadata-app:3000`.
