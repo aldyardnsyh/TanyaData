@@ -45,5 +45,18 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
 
+    # WAJIB agar container app (network bersama `ida_internal`) bisa menjangkau
+    # OCR lewat nama `tanyadata-ocr`. Tanpa ini app menerima "connection refused"
+    # → ocr_skipped → NO_TEXT_LAYER pada PDF image-only (KB-01/KB-04).
+    networks:
+      - default
+      - ida_internal
+
 volumes:
   ocr_model_cache:
+
+networks:
+  # Network bersama stack VPS (dibuat stack lain / `docker network create`).
+  # Dipakai app + OCR agar saling menjangkau lewat nama container.
+  ida_internal:
+    external: true

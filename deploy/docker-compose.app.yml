@@ -60,6 +60,23 @@ services:
       QDRANT_URL: http://tanyadata-qdrant:6333
       RETRIEVAL_MODE: qdrant
       EMBEDDING_PROVIDER: "off"
+      # Sama alasannya dengan QDRANT_URL: di dalam container, 127.0.0.1 adalah
+      # container itu sendiri, bukan host. `.env.local` berisi
+      # OCR_ENDPOINT=http://127.0.0.1:6334/ocr (benar saat reindex di HOST),
+      # tetapi SALAH untuk runtime di dalam container → halaman image-only
+      # (mis. KB-01/KB-04) gagal OCR → ocr_skipped → dokumen ditolak
+      # NO_TEXT_LAYER (lib/core/ingest.ts:849-855, lib/core/ingest.ts:257).
+      # OCR dijangkau lewat NAMA CONTAINER pada network bersama `ida_internal`.
+      # Syarat: container OCR juga ter-attach ke `ida_internal` (lihat
+      # deploy/docker-compose.prod.yml dan deploy/ocr/docker-compose.yml).
+      OCR_ENABLED: "true"
+      OCR_ENDPOINT: http://tanyadata-ocr:6334/ocr
+      # Klien harus menunggu LEBIH LAMA dari OCR_TIMEOUT_S service (45 s di
+      # docker-compose.prod.yml) agar service sempat membalas 504 sebelum
+      # klien membatalkan request. Nilai .env.local (25 s) terlalu pendek
+      # untuk 2 vCPU → halaman lambat jatuh ke ocr_skipped. ocrTimeoutMs()
+      # membatasi nilai ini di 60 s (lib/ingest/ocr.ts:31-34).
+      OCR_TIMEOUT_MS: "60000"
 
     volumes:
       - ../data/workspace:/app/data/workspace

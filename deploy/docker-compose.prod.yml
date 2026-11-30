@@ -37,6 +37,14 @@ services:
       NODE_ENV: production
       HOSTNAME: 0.0.0.0
       PORT: "3000"
+      # Sama alasannya dengan QDRANT_URL: di dalam container, 127.0.0.1 adalah
+      # container itu sendiri, bukan host. `.env.local` berisi
+      # OCR_ENDPOINT=http://127.0.0.1:6334/ocr (benar saat reindex di HOST),
+      # tetapi SALAH untuk runtime di dalam container → halaman image-only
+      # gagal OCR → ocr_skipped → NO_TEXT_LAYER. OCR dijangkau lewat nama
+      # service pada network compose yang sama.
+      OCR_ENABLED: "true"
+      OCR_ENDPOINT: http://ocr:6334/ocr
       # Semua secret / konfigurasi lain dibaca dari .env.local di root app.
       # File itu TIDAK ikut ter-commit dan TIDAK disalin ke image.
       # Mount sebagai env-file (baris di bawah) — pastikan file ada di VPS.
@@ -128,10 +136,10 @@ services:
 
     environment:
       OCR_API_KEY: ${OCR_API_KEY:?OCR_API_KEY wajib di .env VPS}
-      # 4.0 s terlalu ketat untuk 2 vCPU: PP-OCRv6 butuh >4 s pada halaman padat
-      # → respons 504 dan halaman jatuh ke ocr_skipped. Default 60 s; bisa
-      # diturunkan lewat var shell bila VPS lebih kuat.
-      OCR_TIMEOUT_S: "${OCR_TIMEOUT_S:-60}"
+      # WAJIB < OCR_TIMEOUT_MS klien (app di-set 60 s) agar service sempat
+      # membalas 504 sebelum klien membatalkan. 45 s memberi margin ~15 s
+      # untuk inference pada 2 vCPU; naikkan hanya bila halaman masih timeout.
+      OCR_TIMEOUT_S: "${OCR_TIMEOUT_S:-45}"
       OCR_MAX_IMAGE_BYTES: "2097152"
       XDG_CACHE_HOME: /opt/ocr/.cache
 
@@ -158,7 +166,21 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
 
+    # WAJIB agar container app (yang berjalan di compose project lain dengan
+    # network `ida_internal`) bisa menjangkau OCR lewat nama `tanyadata-ocr`.
+    # Tanpa ini OCR hanya ada di network compose ini dan app menerima
+    # "connection refused" → ocr_skipped → NO_TEXT_LAYER pada PDF image-only.
+    networks:
+      - default
+      - ida_internal
+
 volumes:
   qdrant_storage:
   qdrant_snapshots:
   ocr_model_cache:
+
+networks:
+  # Network bersama milik stack VPS (dibuat oleh stack lain / docker network
+  # create ida_internal). Dipakai app + OCR agar saling menjangkau.
+  ida_internal:
+    external: true
