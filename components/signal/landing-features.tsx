@@ -33,6 +33,16 @@ const ADVANCED = [
     title: 'Banyak dokumen, satu jawaban',
     copy: 'Pertanyaan lintas berkas dijawab dengan menyintesis beberapa sumber sekaligus, dan setiap sumber tetap tercantum dalam sitasinya.',
   },
+  {
+    icon: 'share',
+    title: 'Bagikan jawaban lewat tautan tetap',
+    copy: 'Jawaban atau seluruh percakapan bisa dibagikan sebagai halaman baca-saja. Tautan bisa menunjuk tepat ke satu jawaban, punya masa berlaku, dan bisa dicabut oleh pemiliknya.',
+  },
+  {
+    icon: 'query_stats',
+    title: 'Investigasi tersimpan per sumber',
+    copy: 'Untuk sumber bertipe dataset, analisis mendalam (perubahan antarperiode, penyebab, kontribusi kanal) disimpan sebagai dossier yang bisa dibuka lagi lengkap dengan bukti dan query SQL-nya.',
+  },
 ];
 
 export function LandingFeatures() {

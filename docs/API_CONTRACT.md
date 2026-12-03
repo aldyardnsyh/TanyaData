@@ -1026,14 +1026,20 @@ Body:
 
 Body:
 ```json
-{ "conversationId": "c_…", "confirmed": true,
+{ "conversationId": "c_…", "scope": "conversation", "confirmed": true,
   "options": { "includeCitations": true, "includeIdentity": true } }
 ```
-`confirmed` wajib `true` — tanpa itu `400 VALIDATION_ERROR` dan **tidak ada snapshot yang dibuat** (AC-E.3.2). Batas snapshot: ≤ 2 MB payload, ≤ 50 pesan, ≤ 500 baris per `result_json`, ≤ 20 sitasi. Kuota total 200 MB; penuh → `409 CONFLICT` dengan pesan jujur, link lama tidak dihapus. `201`:
+Untuk membagikan **satu jawaban** tertentu (SHARE-01):
 ```json
-{ "share": { "id": "sh_<token>", "url": "/share/sh_<token>", "byteSize": 18432,
+{ "conversationId": "c_…", "scope": "message", "messageId": "msg_…", "confirmed": true }
+```
+`scope` default `conversation`. Bila `scope: "message"`, `messageId` wajib dan harus menunjuk pesan **asisten** di percakapan itu; jika tidak → `400 VALIDATION_ERROR` (tidak ada snapshot dibuat). `confirmed` wajib `true` — tanpa itu `400 VALIDATION_ERROR` dan **tidak ada snapshot yang dibuat** (AC-E.3.2). Batas snapshot: ≤ 2 MB payload, ≤ 50 pesan, ≤ 500 baris per `result_json`, ≤ 20 sitasi. Kuota total 200 MB; penuh → `409 CONFLICT` dengan pesan jujur, link lama tidak dihapus. `201`:
+```json
+{ "share": { "id": "sh_<token>", "url": "/share/sh_<token>#m-msg_…",
+             "scope": "message", "focusMessageId": "msg_…", "byteSize": 18432,
              "messageCount": 4, "createdAt": "…" } }
 ```
+Untuk `scope: "conversation"`, `url` tidak ber-hash dan `focusMessageId` = `null`. Untuk `scope: "message"`, `url` memuat hash `#m-<messageId>`; halaman `/share/[id]` menggulir & menyorot bubble tersebut, sementara seluruh percakapan tetap ditampilkan sebagai konteks.
 Token stabil, bukan `query_id`. Snapshot mandiri: tetap terbaca setelah attachment dihapus. Link bersifat **bearer** — konfirmasi + peringatan PII wajib. Respons `share` juga memuat `expiresAt` (ISO +07:00, default 30 hari, env `SHARE_TTL_DAYS`).
 
 **P6-FIX / SEC-002:** `DELETE /api/share/:id` mencabut link (idempoten). `GET /api/share/:id` menolak snapshot yang expired/revoked dengan `404 NOT_FOUND` berpesan seragam. Halaman `/share/[id]` dan response API mengirim `X-Robots-Tag: noindex, nofollow`. Endpoint revoke **belum** dilindungi auth in-app — lihat §14 dan SEC-001 sebelum eksposur publik.

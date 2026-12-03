@@ -320,6 +320,8 @@ function Transcript({
       {messages.map((message, index) => (
         <div
           key={message.id}
+          id={`m-${message.id}`}
+          data-share-message={message.id}
           className="animate-phrase-in"
           style={{ animationDelay: `${Math.min(index, 7) * 30}ms` }}
         >
@@ -490,6 +492,17 @@ export function SignalShareView({ id }: { id: string }) {
     };
   }, [id, attempt]);
 
+  // SHARE-01: bila tautan membawa hash #m-<messageId>, sorot & gulir ke bubble itu.
+  useEffect(() => {
+    if (state !== 'ready' || !snapshot?.focusMessageId) return;
+    const el = document.getElementById(`m-${snapshot.focusMessageId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    (el as HTMLElement).style.outline = '2px solid var(--forest, #1f6f4a)';
+    (el as HTMLElement).style.outlineOffset = '8px';
+    (el as HTMLElement).style.borderRadius = '12px';
+  }, [state, snapshot]);
+
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   const openCitationDrawer = useCallback(() => setDrawerOpen(true), []);
 
@@ -540,6 +553,13 @@ export function SignalShareView({ id }: { id: string }) {
               caption={snapshot.title ? undefined : 'Judul tidak tersedia pada snapshot ini.'}
             />
             <IdentityBlock identity={snapshot.identity} />
+            {snapshot.kind === 'message' && snapshot.focusMessageId && (
+              <div className="surface mt-s3 p-s3">
+                <p className="font-body text-caption text-ink-72">
+                  Tautan ini menyorot satu jawaban tertentu. Seluruh percakapan tetap ditampilkan sebagai konteks.
+                </p>
+              </div>
+            )}
             <SectionRule className="mt-s4" />
           </section>
 

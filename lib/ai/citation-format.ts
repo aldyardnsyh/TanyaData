@@ -65,6 +65,8 @@ export interface StructuredAnswer {
 
 export interface EvidenceUnit {
   unit_id: string;
+  /** Indeks 0-based sitasi asal; marker [n] = citation_index + 1. */
+  citation_index: number;
   text: string;
   section_id: string;
   section_title: string;
@@ -408,6 +410,7 @@ export function buildEvidenceUnits(
       cursor = charEnd;
       units.push({
         unit_id: `${sectionId}.s${si + 1}`,
+        citation_index: ci,
         text: sentence,
         section_id: sectionId,
         section_title: sectionTitle,
@@ -804,6 +807,7 @@ export function buildCleanEvidenceUnits(
     sentences.forEach((sentence, si) => {
       units.push({
         unit_id: `${sectionId}.s${si + 1}`,
+        citation_index: ci,
         text: sentence,
         section_id: sectionId,
         section_title: sectionTitle,

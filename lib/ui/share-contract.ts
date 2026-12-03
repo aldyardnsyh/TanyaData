@@ -117,6 +117,9 @@ export type ShareSnapshotView = {
   createdAt: string;
   includeCitations: boolean;
   includeIdentity: boolean;
+  /** `conversation` = seluruh sesi; `message` = dibuka pada satu jawaban. */
+  kind: 'conversation' | 'message';
+  focusMessageId: string | null;
   identity: ShareIdentity | null;
   summary: string | null;
   messages: ShareMessage[];
@@ -346,6 +349,8 @@ export function normalizeShareSnapshot(raw: unknown): ShareSnapshotView {
     createdAt: str(pick(root, 'createdAt', 'created_at') ?? pick(payload, 'createdAt', 'created_at')),
     includeCitations,
     includeIdentity,
+    kind: str(pick(payload, 'kind', 'scope')) === 'message' ? 'message' : 'conversation',
+    focusMessageId: nullableStr(pick(payload, 'focusMessageId', 'focus_message_id')),
     identity: includeIdentity ? normalizeIdentity(pick(payload, 'identity', 'document', 'dokumen')) : null,
     summary,
     messages,

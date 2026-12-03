@@ -10,6 +10,8 @@ export const dynamic = 'force-dynamic';
 
 const shareCreateSchema = z.object({
   conversationId: z.string().trim().min(1, 'conversationId wajib diisi'),
+  scope: z.enum(['conversation', 'message']).optional(),
+  messageId: z.string().trim().min(1).optional(),
   confirmed: z.literal(true, { error: 'Konfirmasi wajib sebelum membagikan percakapan' }),
   options: z
     .object({
@@ -36,11 +38,14 @@ export async function POST(request: Request) {
     const db = ensureWorkspaceReady();
     const body = await parseJsonBody(request, shareCreateSchema);
     const snapshot = createShareSnapshot(db, body);
+    const hash = snapshot.focusMessageId ? `#m-${snapshot.focusMessageId}` : '';
     return jsonResponse(
       {
         share: {
           id: snapshot.id,
-          url: `/share/${snapshot.id}`,
+          url: `/share/${snapshot.id}${hash}`,
+          scope: snapshot.scope,
+          focusMessageId: snapshot.focusMessageId,
           byteSize: snapshot.byteSize,
           messageCount: snapshot.payload.messages.length,
           createdAt: snapshot.createdAt,

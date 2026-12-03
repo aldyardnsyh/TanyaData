@@ -76,7 +76,10 @@ function PhraseWithCitations({
         <InlineCitationMark key={`${start}-${n}`} index={n - 1} citation={citation} onOpen={onOpenCitation} context={phrase} />,
       );
     } else {
-      nodes.push(match[0]);
+      // Marker tanpa sitasi valid (mis. [9] saat hanya 8 sumber) BUKAN sitasi.
+      // Jangan tampilkan bracket mentah yang terlihat seperti sumber sah;
+      // backend sudah menolak jawaban seperti ini, ini hanya jaring pengaman
+      // untuk pesan lama yang tersimpan sebelum perbaikan.
     }
     last = start + match[0].length;
   }

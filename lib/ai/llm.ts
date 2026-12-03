@@ -345,11 +345,18 @@ const MOJIBAKE_RE = /[\uFFFD]|â€|Ã©|Ã¨|Ã¡|Ã±|Ã´|Ã»|Ã¼|Â /;
 export function validateComposedAnswer(
   text: string,
   allowedNumbers: number[],
+  /** Jumlah sitasi yang benar-benar dirender; marker di luar 1..max invalid. */
+  maxMarker?: number,
 ): { ok: boolean; failures: string[] } {
   const failures: string[] = [];
   const value = String(text ?? '').trim();
   if (!value) failures.push('empty');
-  if (!/\[\d+\]/.test(value)) failures.push('missing_marker');
+  const markers = [...value.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]));
+  if (!markers.length) failures.push('missing_marker');
+  else if (maxMarker != null && markers.some((n) => !Number.isFinite(n) || n < 1 || n > maxMarker)) {
+    // Marker yatim (mis. [9]/[11] saat hanya 8 sitasi) = klaim tanpa sumber.
+    failures.push('marker_out_of_range');
+  }
   if (MOJIBAKE_RE.test(value)) failures.push('mojibake');
   if (!verifyGrounding(value, allowedNumbers)) failures.push('foreign_number');
   return { ok: failures.length === 0, failures };

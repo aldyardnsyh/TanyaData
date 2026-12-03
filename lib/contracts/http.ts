@@ -346,8 +346,11 @@ export type SendMessageResponse = {
 export type ShareCreateResponse = {
   share: {
     id: string;
-    /** Relatif terhadap origin frontend, mis. `/share/abc123`. */
+    /** Relatif terhadap origin frontend, mis. `/share/abc123#m-<messageId>`. */
     url: string;
+    /** `conversation` = seluruh sesi; `message` = satu jawaban (URL ber-hash). */
+    scope?: 'conversation' | 'message';
+    focusMessageId?: string | null;
     byteSize: number;
     messageCount: number;
     createdAt: string;

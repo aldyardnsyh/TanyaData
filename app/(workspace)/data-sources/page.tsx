@@ -308,6 +308,11 @@ export default function DataSourcesPage() {
             <Button asChild variant="secondary" size="sm">
               <Link href={`/data-sources/${source.id}`}>Buka detail</Link>
             </Button>
+            {source.kind === 'dataset' && (
+              <Button asChild variant="secondary" size="sm">
+                <Link href={`/data-sources/${source.id}#investigasi`}>Investigasi</Link>
+              </Button>
+            )}
             <Button
               variant={previewed ? 'primary' : 'secondary'}
               size="sm"

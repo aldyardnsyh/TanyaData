@@ -25,6 +25,8 @@
     "bootstrap:production": "node scripts/bootstrap-production.mjs",
     "test:qdrant-bootstrap": "node scripts/test-qdrant-bootstrap.mjs",
     "test:rate-limit": "node scripts/test-rate-limit.mjs",
+    "test:zip-guard": "node scripts/test-zip-guard.mjs",
+    "test:citation-markers": "node scripts/test-citation-markers.mjs",
     "postbuild": "node scripts/copy-standalone.mjs"
   },
   "dependencies": {

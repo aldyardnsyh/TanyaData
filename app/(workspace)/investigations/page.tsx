@@ -50,9 +50,11 @@ export default function InvestigationsPage() {
         <div className="page-container relative pb-s5 pt-s5">
           <p className="font-display text-caption font-semibold uppercase tracking-[0.12em] text-dark-muted">TanyaData</p>
           <h1 className="mt-s2 font-display text-display text-porcelain">Investigasi</h1>
-          <p className="mt-s2 max-w-[52ch] font-body text-body text-dark-muted">
+          <p className="mt-s2 max-w-[60ch] font-body text-body text-dark-muted">
             Analisis mendalam atas satu sumber data: apa yang berubah, apa penyebabnya,
-            dan seberapa jauh buktinya. Jalankan dari halaman detail sumber.
+            dan seberapa jauh buktinya. Investigasi hanya tersedia untuk sumber bertipe
+            <span className="text-porcelain"> dataset</span>; buka kartu dataset di halaman
+            Sumber Data lalu tekan <span className="text-porcelain">Investigasi</span>.
           </p>
           <div className="mt-s5 flex flex-wrap items-end justify-between gap-s4">
             <div className="min-w-0">

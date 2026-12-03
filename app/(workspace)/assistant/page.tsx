@@ -405,6 +405,8 @@ export default function AssistantPage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           conversationId: activeId,
+          scope: 'message',
+          messageId: shareTarget.id,
           confirmed: true,
           options: { includeCitations, includeIdentity },
         }),

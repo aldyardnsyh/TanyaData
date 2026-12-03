@@ -31,6 +31,7 @@ import { normalizeForFts } from '@/lib/core/store';
 import { drainOutbox, enqueueUpserts } from '@/lib/qdrant/sync';
 import { chunkDocument, matchGenericHeading, type ChunkDocumentResult } from '@/lib/ingest/chunker';
 import { layoutAwarePdfTexts } from '@/lib/ingest/extract';
+import { ZipGuardError, assertZipWithinBudget } from '@/lib/core/zip-guard';
 import type { LayoutInfo } from '@/lib/ingest/types';
 import { LOW_TEXT_THRESHOLD, UNREADABLE_PAGE_TEXT, ocrPage, type OcrStatus } from '@/lib/ingest/ocr';
 import { detectPages, type PageLabel } from '@/lib/ingest/scan-detect';
@@ -102,6 +103,17 @@ export function validateUpload(input: {
   }
   if ((format === 'xlsx' || format === 'docx') && head.subarray(0, 4).toString('latin1') !== 'PK\u0003\u0004') {
     throw unprocessable(`File .${ext} bukan arsip ZIP yang valid`, { reason: 'MIME_MISMATCH' });
+  }
+  // SEC-009: tolak zip bomb sebelum mammoth/exceljs mendekompresi isi arsip.
+  if (format === 'xlsx' || format === 'docx') {
+    try {
+      assertZipWithinBudget(input.buffer);
+    } catch (error) {
+      if (error instanceof ZipGuardError) {
+        throw unprocessable(error.message, { reason: 'ZIP_BUDGET_EXCEEDED', ...error.meta });
+      }
+      throw error;
+    }
   }
   if (format === 'sqlite' && head.subarray(0, 14).toString('latin1') !== 'SQLite format 3\u0000') {
     throw unprocessable('File bukan database SQLite yang valid', { reason: 'MIME_MISMATCH' });

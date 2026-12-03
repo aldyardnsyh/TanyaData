@@ -231,6 +231,16 @@ export default function DataSourceDetailPage({ params }: { params: Promise<{ id:
 
   const isDocument = detail !== null && 'sections' in detail;
   const isDataset = detail !== null && 'schema' in detail;
+  // INV-01 (W1): deep-link `/data-sources/[id]#investigasi` menggulir ke section
+  // Investigasi dan memfokuskan input pertanyaan — hanya untuk sumber dataset.
+  useEffect(() => {
+    if (!isDataset) return;
+    if (typeof window === 'undefined' || window.location.hash !== '#investigasi') return;
+    const section = document.getElementById('investigasi');
+    section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const input = document.getElementById('investigation-question');
+    if (input instanceof HTMLInputElement) input.focus({ preventScroll: true });
+  }, [isDataset]);
   const previewColumns = preview?.columns ?? [];
   const previewRows = preview?.rows ?? [];
 
@@ -607,7 +617,7 @@ export default function DataSourceDetailPage({ params }: { params: Promise<{ id:
             {isDataset && (
               <>
                 <SectionRule className="mt-s5" />
-                <section aria-labelledby="investigasi-heading" className="surface mt-s5 p-s4">
+                <section id="investigasi" aria-labelledby="investigasi-heading" className="surface mt-s5 scroll-mt-s5 p-s4">
                   <div className="mb-s3 flex flex-wrap items-end justify-between gap-s2">
                     <div>
                       <h2 id="investigasi-heading" className="font-display text-title text-ink">Investigasi</h2>
@@ -622,7 +632,7 @@ export default function DataSourceDetailPage({ params }: { params: Promise<{ id:
                   <SectionRule className="mb-s3" />
                   <label className="flex flex-col gap-s1">
                     <span className="font-display text-caption font-semibold uppercase tracking-[0.12em] text-ink-72">Pertanyaan investigasi</span>
-                    <input type="text" value={invQuestion} onChange={(e) => setInvQuestion(e.target.value)} className="min-h-11 w-full rounded-control border border-[var(--border-hairline)] bg-porcelain px-s3 font-body text-body text-ink focus-ring" />
+                    <input id="investigation-question" type="text" value={invQuestion} onChange={(e) => setInvQuestion(e.target.value)} className="min-h-11 w-full rounded-control border border-[var(--border-hairline)] bg-porcelain px-s3 font-body text-body text-ink focus-ring" />
                   </label>
                   <div className="mt-s3 flex flex-wrap justify-end gap-s2">
                     <button type="button" disabled={invRunning || invSaving} onClick={() => void runInvestigation(false)} className="touch-44 inline-flex items-center gap-s2 rounded-control border border-forest px-s3 font-display text-label font-semibold text-forest focus-ring disabled:opacity-50">

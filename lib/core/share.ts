@@ -32,10 +32,16 @@ const SHARE_TTL_MS = SHARE_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 export type ShareOptions = { includeCitations: boolean; includeIdentity: boolean };
 
+/** (a) seluruh sesi, (b) satu jawaban di dalam sesi. */
+export type ShareScope = 'conversation' | 'message';
+
 export type ShareSnapshot = {
   id: string;
   conversationId: string;
   options: ShareOptions;
+  scope: ShareScope;
+  /** id pesan yang dijadikan anchor (`#m-<id>`), null untuk share seluruh sesi. */
+  focusMessageId: string | null;
   payload: SharePayload;
   byteSize: number;
   createdAt: string;
@@ -45,6 +51,8 @@ export type ShareSnapshot = {
 };
 
 export type SharePayload = {
+  kind: ShareScope;
+  focusMessageId: string | null;
   title: string | null;
   summary: string | null;
   identity: {
@@ -93,11 +101,15 @@ function parseOptions(raw: string): ShareOptions {
 }
 
 function rowToSnapshot(row: SnapshotRow): ShareSnapshot {
+  const payload = JSON.parse(row.payload_json) as SharePayload;
+  const scope: ShareScope = payload.kind === 'message' ? 'message' : 'conversation';
   return {
     id: row.id,
     conversationId: row.conversation_id,
     options: parseOptions(row.options),
-    payload: JSON.parse(row.payload_json) as SharePayload,
+    scope,
+    focusMessageId: payload.focusMessageId ?? null,
+    payload,
     byteSize: row.byte_size,
     createdAt: row.created_at,
     expiresAt: row.expires_at ?? null,
@@ -133,7 +145,13 @@ function capRows(value: unknown): unknown {
 
 export function createShareSnapshot(
   db: DB,
-  input: { conversationId: string; confirmed?: boolean; options?: Partial<ShareOptions> },
+  input: {
+    conversationId: string;
+    confirmed?: boolean;
+    scope?: ShareScope;
+    messageId?: string;
+    options?: Partial<ShareOptions>;
+  },
 ): ShareSnapshot {
   if (input.confirmed !== true) {
     throw validationError('Konfirmasi wajib sebelum membuat share link', { field: 'confirmed' });
@@ -143,6 +161,21 @@ export function createShareSnapshot(
     .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq ASC')
     .all(input.conversationId) as MessageRow[];
   if (!rows.length) throw validationError('Percakapan kosong tidak dapat dibagikan');
+
+  const scope: ShareScope = input.scope === 'message' ? 'message' : 'conversation';
+  let focusMessageId: string | null = null;
+  if (scope === 'message') {
+    if (!input.messageId) {
+      throw validationError('messageId wajib untuk membagikan satu jawaban', { field: 'messageId' });
+    }
+    const target = rows.find((row) => row.id === input.messageId);
+    if (!target || target.role !== 'assistant') {
+      throw validationError('Pesan yang dibagikan harus jawaban asisten di percakapan ini', {
+        field: 'messageId',
+      });
+    }
+    focusMessageId = input.messageId;
+  }
 
   const options: ShareOptions = {
     includeCitations: input.options?.includeCitations !== false,
@@ -206,6 +239,8 @@ export function createShareSnapshot(
 
   const assistantAnswer = messages.find((m) => m.role === 'assistant' && m.answer)?.answer ?? null;
   const payload: SharePayload = {
+    kind: scope,
+    focusMessageId,
     title: conversation.title || messages.find((m) => m.role === 'user' && m.question)?.question || null,
     summary: assistantAnswer,
     identity,
@@ -236,6 +271,8 @@ export function createShareSnapshot(
     id,
     conversationId: input.conversationId,
     options,
+    scope,
+    focusMessageId,
     payload,
     byteSize,
     createdAt,
