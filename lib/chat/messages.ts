@@ -346,6 +346,19 @@ export async function sendMessage(
     bounds = { minDate: scope.ref.minDate, maxDate: scope.ref.maxDate };
   }
 
+  // core_datasets bisa punya period_start/period_end NULL (mis. baris lama yang
+  // dibuat sebelum kolom itu terisi). Tanpa bounds, resolusi periode dari teks
+  // pertanyaan di bawah tidak akan pernah berjalan. Turunkan dari resolveScope
+  // (data_sources.meta_json) sebagai sumber batas yang andal.
+  if (!bounds) {
+    try {
+      const scope = resolveScope(datasetId, db);
+      bounds = { minDate: scope.ref.minDate, maxDate: scope.ref.maxDate };
+    } catch {
+      bounds = null;
+    }
+  }
+
   let resolvedPeriod: Period | null = null;
   if (input.period) {
     resolvedPeriod = bounds
