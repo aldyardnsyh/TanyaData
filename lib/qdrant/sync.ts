@@ -268,13 +268,27 @@ export async function drainOutbox(db: DB): Promise<SyncSummary> {
     )
     .all(MAX_ATTEMPTS, now, cfg.batchSize) as OutboxRow[];
 
-  const upsertIds = rows.filter((r) => r.op === 'upsert').map((r) => r.chunk_id);
+  // BUG: upsertChunks memakai SATU source_id untuk seluruh batch
+  // (`sourceId ?? rows[0]?.dataset_id`). Bila satu batch berisi chunk dari
+  // beberapa sumber (mis. Qdrant sempat mati sehingga outbox menumpuk lintas
+  // sumber), semua point akan dilabeli source_id milik baris pertama, sehingga
+  // point sumber lain "hilang" dari filter source_id dan tidak bisa dihapus
+  // per-sumber. Kelompokkan per source_id dan kirim satu batch per sumber.
   const deleteSources = [
     ...new Set(rows.filter((r) => r.op === 'delete_source').map((r) => String(r.source_id ?? '')).filter(Boolean)),
   ];
 
-  if (upsertIds.length) {
-    const result = await upsertChunks(db, upsertIds);
+  const upsertBySource = new Map<string, number[]>();
+  for (const r of rows) {
+    if (r.op !== 'upsert') continue;
+    const key = String(r.source_id ?? '');
+    const list = upsertBySource.get(key) ?? [];
+    list.push(r.chunk_id);
+    upsertBySource.set(key, list);
+  }
+
+  for (const [sourceId, ids] of upsertBySource) {
+    const result = await upsertChunks(db, ids, sourceId || null);
     summary.attempted += result.attempted;
     summary.succeeded += result.succeeded;
     summary.failed += result.failed;
