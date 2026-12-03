@@ -26,6 +26,7 @@
     "test:qdrant-bootstrap": "node scripts/test-qdrant-bootstrap.mjs",
     "test:rate-limit": "node scripts/test-rate-limit.mjs",
     "test:zip-guard": "node scripts/test-zip-guard.mjs",
+    "test:zip-real": "node scripts/test-zip-real-files.mjs",
     "test:citation-markers": "node scripts/test-citation-markers.mjs",
     "verify:citation-share": "node scripts/verify-citation-share.mjs",
     "postbuild": "node scripts/copy-standalone.mjs"
