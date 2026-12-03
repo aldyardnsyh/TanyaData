@@ -21,7 +21,7 @@ export type PeriodResolution =
   | { ok: true; period: Period; detected: 'explicit' | 'question' | 'default' }
   | { ok: false; outOfRange: true };
 
-function periodForMonth(month: string, bounds: { minDate: string; maxDate: string }, lang: Lang): Period {
+export function periodForMonth(month: string, bounds: { minDate: string; maxDate: string }, lang: Lang): Period {
   const start = `${month}-01`;
   const y = Number(month.slice(0, 4));
   const m = Number(month.slice(5, 7));

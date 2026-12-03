@@ -32,6 +32,8 @@ import type {
 import { resolveScope } from '@/lib/analytics/scope';
 import { nowJakartaIso, truncateText } from '@/lib/date';
 import { periodOf, resolvePeriod } from '@/lib/analytics/period';
+import { normalizeQuestion } from '@/lib/ai/normalize';
+import { periodForMonth } from '@/lib/ai/resolve';
 import {
   DEFAULT_TITLE,
   countMessages,
@@ -353,6 +355,24 @@ export async function sendMessage(
           lang,
         )
       : periodOf(input.period.start, input.period.end, lang);
+  } else if (bounds) {
+    // FIX: periode eksplisit dari TEKS pertanyaan ("bulan Oktober 2026",
+    // "bulan lalu", "3 bulan terakhir") sebelumnya diabaikan di jalur chat —
+    // hanya input.period (dari UI) yang dipakai. Akibatnya SQL tidak punya
+    // filter tanggal dan menjawab total SELURUH data. Pakai parser periode
+    // yang sudah ada (normalizeQuestion + periodForMonth/resolvePeriod).
+    try {
+      const norm = normalizeQuestion(db, input.content);
+      if (norm.monthPhrase) {
+        resolvedPeriod = periodForMonth(norm.monthPhrase.month, bounds, lang);
+      } else if (norm.periodPhrase) {
+        resolvedPeriod = resolvePeriod({ period: norm.periodPhrase }, bounds, lang);
+      }
+    } catch {
+      // Frasa di luar rentang data: jangan gagalkan jawaban; biarkan tanpa
+      // filter periode (perilaku lama) agar tetap ada jawaban.
+      resolvedPeriod = null;
+    }
   }
 
   const historyRows = db
