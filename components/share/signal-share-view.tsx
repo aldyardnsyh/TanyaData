@@ -14,11 +14,22 @@ import {
 import { apiUrl } from '@/lib/ui/api-base';
 import { PageHeading } from '@/components/signal/page-heading';
 import { SectionRule } from '@/components/signal/section-rule';
-import { StatusBadge } from '@/components/signal/status-badge';
 import { StatusDot } from '@/components/signal/status-dot';
 import { AdaptiveOutputView } from '@/components/signal/adaptive-output';
-import { Drawer } from '@/components/ui/drawer';
-import { Icon } from '@/components/ui/icons';
+
+/**
+ * Halaman share = BRIEF EDITORIAL, bukan layar aplikasi.
+ *
+ * Prinsip:
+ *  - Pembaca membuka tautan dari chat kerja; yang ia butuh adalah DOKUMEN:
+ *    judul, ringkasan, jawaban mengalir, lalu bukti yang bisa ditelusuri.
+ *  - Tidak ada tombol "tampilkan bukti" dan tidak ada kartu sitasi bertumpuk.
+ *    Bukti tampil sebagai daftar bernomor tepat di bawah jawaban yang memakainya.
+ *  - Marker inline [n] adalah token interaktif: hover/fokus memunculkan pratinjau
+ *    sumber (dokumen, bagian, halaman, kutipan), klik melompat ke butir buktinya.
+ *    Nomor marker = nomor butir bukti pada jawaban yang sama, persis seperti di
+ *    chat.
+ */
 
 type LoadState = 'loading' | 'ready' | 'notfound' | 'expired' | 'error';
 
@@ -39,47 +50,105 @@ function stamp(iso: string): string {
   return value === '—' ? 'Waktu tidak tersedia' : value;
 }
 
-function wibTime(iso: string): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('id-ID', {
-    timeZone: 'Asia/Jakarta',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(date).replace(':', '.');
+/* --------------------------------------------------------------- sitasi --- */
+
+/**
+ * Token marker inline. Number = nomor butir bukti pada jawaban yang sama.
+ * Pratinjau muncul saat hover maupun saat fokus keyboard (bukan hanya mouse).
+ */
+function CitationToken({
+  citation,
+  number,
+  anchorId,
+}: {
+  citation: ShareCitation;
+  number: number;
+  anchorId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const where = citation.sectionPath || citation.docTitle || citation.sourceId || 'Dokumen';
+  const preview = `${where}${citation.page != null ? ` · halaman ${citation.page}` : ''}`;
+
+  return (
+    <span
+      className="relative inline-block"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+    >
+      <a
+        href={`#${anchorId}`}
+        title={preview}
+        aria-label={`Sitasi ${number}: ${preview}`}
+        className="mx-0.5 inline rounded-chip bg-forest-08 px-1 font-mono text-caption text-forest underline-offset-2 hover:bg-forest-08 focus-ring"
+      >
+        [{number}]
+      </a>
+      {open && (
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute bottom-full left-0 z-30 mb-s1 w-[min(22rem,78vw)] rounded-control border border-[var(--border-hairline)] bg-porcelain p-s3 text-left shadow-float"
+        >
+          <span className="mono-meta">{preview}</span>
+          {citation.quote && (
+            <span className="mt-s1 block font-body text-caption leading-relaxed text-ink-72">
+              “{citation.quote.length > 220 ? `${citation.quote.slice(0, 217).trimEnd()}…` : citation.quote}”
+            </span>
+          )}
+        </span>
+      )}
+    </span>
+  );
 }
 
-/** Marker [S1] adalah tautan nyata ke panel, dua arah (SHARE_PAGE_SPEC §5). */
+/**
+ * Sisipkan marker sitasi ke teks jawaban.
+ *
+ * Dua format diterima:
+ *  - `[3]` → format produksi (angka = nomor sitasi pada jawaban ini).
+ *  - `[S3]` → format lama pada snapshot terdahulu.
+ * Keduanya dipetakan ke nomor butir bukti yang sama supaya nomor marker inline
+ * dan daftar bukti tidak pernah berbeda.
+ */
 function AnnotatedText({
   text,
   citations,
+  citationIds,
   includeCitations,
+  messageId,
 }: {
   text: string;
   citations: ShareCitation[];
+  citationIds: string[];
   includeCitations: boolean;
+  messageId: string;
 }) {
   if (!includeCitations || citations.length === 0) return <>{text}</>;
+
+  const ordered = citationIds
+    .map((id) => citations.find((citation) => citation.id === id))
+    .filter((citation): citation is ShareCitation => Boolean(citation));
+
   const nodes: React.ReactNode[] = [];
-  const parts = text.split(/(\[S\d+\])/g);
+  const parts = text.split(/(\[S?\d+\])/g);
   let cursor = 0;
   for (const part of parts) {
-    if (/^\[S\d+\]$/.test(part)) {
-      const id = part.slice(1, -1);
-      const citation = citations.find((item) => item.id === id);
-      if (citation) {
+    const match = /^\[S?(\d+)\]$/.exec(part);
+    if (match) {
+      const raw = Number(match[1]);
+      const index = part.startsWith('[S')
+        ? ordered.findIndex((citation) => citation.id === `S${raw}`)
+        : raw - 1;
+      const citation = index >= 0 ? ordered[index] : undefined;
+      if (citation && index >= 0) {
         nodes.push(
-          <a
-            key={`${id}-${cursor}`}
-            id={`answer-${citation.id}`}
-            href={`#cite-${citation.id}`}
-            aria-label={`Sitasi ${citation.id.slice(1)}, ${citation.sectionPath}`}
-            className="mx-0.5 inline font-mono text-caption uppercase tracking-[0.04em] text-forest underline-offset-2 hover:underline focus-ring"
-          >
-            [{citation.id}]
-          </a>,
+          <CitationToken
+            key={`${citation.id}-${cursor}`}
+            citation={citation}
+            number={index + 1}
+            anchorId={`bukti-${messageId}-${index + 1}`}
+          />,
         );
         cursor += 1;
         continue;
@@ -90,217 +159,124 @@ function AnnotatedText({
   return <>{nodes}</>;
 }
 
-/** Identitas dokumen mengikuti classifier. Tanpa taksonomi tambahan (§4). */
-function IdentityBlock({ identity }: { identity: ShareIdentity | null }) {
-  const [expanded, setExpanded] = useState(false);
-  if (!identity) {
-    return <p className="mono-meta">Identitas dokumen disembunyikan</p>;
-  }
-
-  const label = DOC_TYPE_LABEL[identity.docType];
-  const pageText = identity.page !== null ? `halaman ${identity.page}` : null;
-  const fileName = identity.fileName ?? 'Nama berkas tidak tersedia';
-  const nameNode = identity.documentIncluded && identity.anchorId ? (
-    <a href={`#chunk-${identity.anchorId}`} className="font-body text-body text-forest underline-offset-2 hover:underline focus-ring">
-      {fileName}
-    </a>
-  ) : (
-    <span className="font-body text-body text-ink">{fileName}</span>
-  );
-
-  return (
-    <div className="flex flex-wrap items-center gap-s2">
-      <span className="inline-flex min-h-11 items-center rounded-control border border-[var(--border-hairline)] px-s2 font-body text-caption uppercase text-ink">
-        {label}
-      </span>
-      <span className="hidden items-center gap-s2 lg:inline-flex">
-        {nameNode}
-        {pageText && <span className="mono-meta">{pageText}</span>}
-      </span>
-      <span className="inline-flex flex-col gap-s1 lg:hidden">
-        <button
-          type="button"
-          onClick={() => setExpanded((value) => !value)}
-          aria-expanded={expanded}
-          className="touch-44 inline-flex items-center gap-s2 rounded-control font-body text-body text-ink focus-ring"
-        >
-          <span>{label}{pageText ? ` · ${pageText}` : ''}</span>
-          <Icon name={expanded ? 'expand_less' : 'expand_more'} className="text-[16px] text-ink-72" />
-        </button>
-        {expanded && <span className="max-w-full break-words font-body text-caption text-ink-72">{nameNode}</span>}
-      </span>
-    </div>
-  );
-}
-
-function CitationPanel({ citation }: { citation: ShareCitation }) {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <article
-      id={`cite-${citation.id}`}
-      tabIndex={-1}
-      className="surface min-w-0 p-s3 focus-ring"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-s2">
-        <h4 className="font-display text-label font-semibold text-ink">{citation.sectionPath}</h4>
-        {citation.page !== null && <span className="mono-meta">halaman {citation.page}</span>}
-      </div>
-      <blockquote className={`mt-s3 font-body text-body leading-relaxed text-ink ${expanded ? '' : 'line-clamp-6'}`}>
-        {citation.quote}
-      </blockquote>
-      {citation.quote.length > 240 && (
-        <button
-          type="button"
-          onClick={() => setExpanded((value) => !value)}
-          aria-expanded={expanded}
-          className="touch-44 inline-flex items-center font-body text-caption font-semibold text-forest underline-offset-2 hover:underline focus-ring"
-        >
-          {expanded ? 'Sembunyikan kutipan' : 'Baca selengkapnya'}
-        </button>
-      )}
-      <div className="mt-s3 flex flex-wrap items-center gap-s3 border-t border-[var(--border-hairline)] pt-s2">
-        <a href={`#answer-${citation.id}`} className="touch-44 inline-flex items-center font-body text-caption text-forest underline-offset-2 hover:underline focus-ring">
-          Kembali ke jawaban
-        </a>
-        {citation.documentIncluded && citation.anchorId && (
-          <a href={`#chunk-${citation.anchorId}`} className="touch-44 inline-flex items-center font-body text-caption text-forest underline-offset-2 hover:underline focus-ring">
-            Lihat di dokumen
-          </a>
-        )}
-      </div>
-    </article>
-  );
-}
-
-function CitationPanels({ citations }: { citations: ShareCitation[] }) {
-  return (
-    <div className="grid grid-cols-1 gap-s2 lg:grid-cols-2 min-[1440px]:grid-cols-1">
-      {citations.map((citation) => <CitationPanel key={citation.id} citation={citation} />)}
-    </div>
-  );
-}
-
-function CitationDrawer({
+/** Daftar bukti bernomor: penyeimbang kalimat dengan indentasi gantung. */
+function EvidenceList({
   citations,
-  open,
-  onOpenChange,
+  messageId,
 }: {
   citations: ShareCitation[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  messageId: string;
 }) {
   return (
-    <div className="lg:hidden">
-      <button
-        type="button"
-        onClick={() => onOpenChange(true)}
-        className="touch-44 inline-flex items-center gap-s2 rounded-control border border-[var(--border-hairline)] px-s3 font-display text-label font-semibold text-ink focus-ring"
-      >
-        <Icon name="description" className="text-[16px]" />
-        Lihat sitasi ({citations.length})
-      </button>
-      <Drawer open={open} onOpenChange={onOpenChange} side="bottom" title="Sitasi" className="max-h-[85vh]">
-        <div className="flex flex-col gap-s2">
-          {citations.map((citation) => <CitationPanel key={citation.id} citation={citation} />)}
-        </div>
-      </Drawer>
-    </div>
+    <ol className="mt-s4 flex flex-col gap-s3">
+      {citations.map((citation, index) => (
+        <li
+          key={citation.id}
+          id={`bukti-${messageId}-${index + 1}`}
+          className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-s3 scroll-mt-s6"
+        >
+          <span className="font-mono text-caption text-forest tabular">[{index + 1}]</span>
+          <div className="min-w-0">
+            <p className="font-body text-caption text-ink-72">
+              {citation.docTitle ?? citation.sourceId ?? 'Dokumen'}
+              {citation.page != null ? ` · halaman ${citation.page}` : ''}
+              {citation.sectionPath ? ` · ${citation.sectionPath}` : ''}
+            </p>
+            {citation.quote && (
+              <blockquote className="mt-s1 max-w-[70ch] font-body text-body leading-relaxed text-ink-72">
+                {citation.quote}
+              </blockquote>
+            )}
+            {citation.documentIncluded && citation.anchorId && (
+              <a
+                href={`#chunk-${citation.anchorId}`}
+                className="mt-s1 inline-flex items-center font-body text-caption font-semibold text-forest underline-offset-2 hover:underline focus-ring"
+              >
+                Lihat di dokumen
+              </a>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
+
+/* ------------------------------------------------------------- identitas --- */
+
+function IdentityLine({ identity }: { identity: ShareIdentity | null }) {
+  if (!identity) {
+    return <span className="font-body text-caption text-dark-muted">Identitas dokumen disembunyikan</span>;
+  }
+  const label = DOC_TYPE_LABEL[identity.docType];
+  const fileName = identity.fileName ?? 'Nama berkas tidak tersedia';
+  return (
+    <span className="font-body text-caption text-dark-muted">
+      {fileName}
+      {identity.page !== null ? ` · halaman ${identity.page}` : ''} · {label}
+    </span>
+  );
+}
+
+/* ---------------------------------------------------------------Council--- */
 
 function AssistantTurn({
   message,
   citations,
   includeCitations,
-  defaultOpen,
 }: {
   message: ShareMessage;
   citations: ShareCitation[];
   includeCitations: boolean;
-  defaultOpen: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const [textExpanded, setTextExpanded] = useState(false);
   const answer = message.answer ?? '';
-  const usedCitations = message.citationIds
-    .map((id) => citations.find((citation) => citation.id === id))
-    .filter((citation): citation is ShareCitation => Boolean(citation));
-  const panelId = `bukti-${message.id}`;
+  const evidence = includeCitations
+    ? message.citationIds
+        .map((id) => citations.find((citation) => citation.id === id))
+        .filter((citation): citation is ShareCitation => Boolean(citation))
+    : [];
+
+  const provenance = [
+    message.meta?.source,
+    message.meta?.period,
+    message.meta?.rowCount != null ? `${message.meta.rowCount} baris` : null,
+  ].filter(Boolean) as string[];
 
   return (
-    <div className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-s2">
-        <span className="mono-meta">JAWABAN · {wibTime(message.createdAt)} WIB</span>
-        <button
-          type="button"
-          onClick={() => setOpen((value) => !value)}
-          aria-expanded={open}
-          aria-controls={panelId}
-          className="touch-44 inline-flex items-center gap-s2 rounded-control font-display text-label font-semibold text-forest underline-offset-2 hover:underline focus-ring"
-        >
-          {open ? 'Sembunyikan bukti' : 'Tampilkan bukti'}
-        </button>
-      </div>
-      <div className="surface mt-s2 p-s3 sm:p-s4">
-        {message.guardrail ? (
-          <>
-            <p className="max-w-[72ch] font-body text-body leading-relaxed text-ink">
-              Informasi ini tidak ditemukan pada sumber yang tersedia
+    <div className="mt-s3">
+      {message.guardrail ? (
+        <>
+          <p className="max-w-[70ch] font-body text-body leading-relaxed text-ink">
+            Informasi ini tidak ditemukan pada sumber yang tersedia
+          </p>
+          {message.guardrail.keywords.length > 0 && (
+            <p className="mt-s2 font-body text-caption text-ink-72">
+              Kata kunci yang dicoba: {message.guardrail.keywords.join(', ')}
             </p>
-            {message.guardrail.keywords.length > 0 && (
-              <p className="mt-s2 font-body text-caption text-ink-72">
-                Kata kunci yang dicoba: {message.guardrail.keywords.join(', ')}
-              </p>
-            )}
-          </>
-        ) : (
-          <>
-            <p className={`max-w-[72ch] font-body text-body leading-relaxed text-ink ${textExpanded ? '' : 'line-clamp-[12] lg:line-clamp-none'}`}>
-              <AnnotatedText text={answer} citations={citations} includeCitations={includeCitations} />
-            </p>
-            {answer.length > 900 && (
-              <button
-                type="button"
-                onClick={() => setTextExpanded((value) => !value)}
-                aria-expanded={textExpanded}
-                className="touch-44 mt-s2 inline-flex items-center font-body text-caption font-semibold text-forest underline-offset-2 hover:underline focus-ring lg:hidden"
-              >
-                {textExpanded ? 'Tutup' : 'Baca selengkapnya'}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      <div
-        id={panelId}
-        className={`grid transition-[grid-template-rows] duration-[var(--motion-normal)] ease-[var(--ease-smooth)] ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
-      >
-        <div className="overflow-hidden">
-          <div className="mt-s2 flex flex-col gap-s2 rounded-control border border-[var(--border-hairline)] p-s3">
-            {message.meta?.source && (
-              <p className="mono-meta">
-                {message.meta.source}{message.meta.period ? ` · ${message.meta.period}` : ''}
-              </p>
-            )}
-            {message.meta?.rowCount !== null && message.meta?.rowCount !== undefined && (
-              <p className="font-body text-caption text-ink-72">Baris yang mendasari jawaban: {message.meta.rowCount}</p>
-            )}
-            {message.outputs.length > 0 && (
-              <p className="font-body text-caption text-ink-72">
-                Output: {message.outputs.map((output) => OUTPUT_LABEL[output.type] ?? output.type).join(', ')}
-              </p>
-            )}
-            {usedCitations.length > 0 && includeCitations && (
-              <p className="font-body text-caption text-ink-72">
-                Sitasi: {usedCitations.map((citation) => `[${citation.id}]`).join(' ')}
-              </p>
-            )}
-            {!message.meta?.source && message.outputs.length === 0 && usedCitations.length === 0 && (
-              <p className="font-body text-caption text-ink-72">Bukti tambahan tidak tersedia pada snapshot ini.</p>
-            )}
-          </div>
-        </div>
-      </div>
+          )}
+        </>
+      ) : (
+        <p className="max-w-[70ch] font-body text-body leading-[1.75] text-ink">
+          <AnnotatedText
+            text={answer}
+            citations={citations}
+            citationIds={message.citationIds}
+            includeCitations={includeCitations}
+            messageId={message.id}
+          />
+        </p>
+      )}
+
+      {evidence.length > 0 && <EvidenceList citations={evidence} messageId={message.id} />}
+
+      {provenance.length > 0 && (
+        <p className="mono-meta mt-s3">
+          {provenance.join(' · ')}
+          {message.outputs.length > 0
+            ? ` · ${message.outputs.map((output) => OUTPUT_LABEL[output.type] ?? output.type).join(', ')}`
+            : ''}
+        </p>
+      )}
     </div>
   );
 }
@@ -314,45 +290,37 @@ function Transcript({
   citations: ShareCitation[];
   includeCitations: boolean;
 }) {
-  const firstAssistantId = messages.find((message) => message.role === 'assistant')?.id;
   return (
-    <div className="flex flex-col gap-s4">
+    <div className="flex flex-col">
       {messages.map((message, index) => (
-        <div
+        <article
           key={message.id}
           id={`m-${message.id}`}
           data-share-message={message.id}
-          className="animate-phrase-in"
+          className="animate-phrase-in pt-s5 first:pt-s3"
           style={{ animationDelay: `${Math.min(index, 7) * 30}ms` }}
         >
           {message.role === 'user' ? (
-            <div className="surface p-s3 sm:p-s4">
-              <span className="mono-meta">PERTANYAAN · {wibTime(message.createdAt)} WIB</span>
-              <h3 className="mt-s2 max-w-[72ch] font-display text-label font-semibold text-ink">
+            <>
+              <span className="mono-meta">Pertanyaan</span>
+              <h2 className="mt-s1 max-w-[42ch] font-display text-title font-semibold text-ink">
                 {message.question ?? 'Pertanyaan tidak tersedia'}
-              </h3>
-            </div>
+              </h2>
+            </>
           ) : (
             <AssistantTurn
               message={message}
               citations={citations}
               includeCitations={includeCitations}
-              defaultOpen={message.id === firstAssistantId}
             />
           )}
-        </div>
+        </article>
       ))}
     </div>
   );
 }
 
-function Results({
-  messages,
-  onOpenCitation,
-}: {
-  messages: ShareMessage[];
-  onOpenCitation: () => void;
-}) {
+function Results({ messages }: { messages: ShareMessage[] }) {
   const assistants = messages.filter((message) => message.role === 'assistant' && message.outputs.length > 0);
   if (assistants.length === 0) {
     return (
@@ -366,8 +334,8 @@ function Results({
     <div className="flex flex-col gap-s4">
       {assistants.map((message) => (
         <div key={message.id} className="flex flex-col gap-s2">
-          <span className="mono-meta">HASIL · {wibTime(message.createdAt)} WIB</span>
-          <AdaptiveOutputView outputs={message.outputs.slice(0, 2)} readOnly onOpenCitation={onOpenCitation} />
+          <span className="mono-meta">Hasil · {stamp(message.createdAt)}</span>
+          <AdaptiveOutputView outputs={message.outputs.slice(0, 2)} readOnly />
         </div>
       ))}
     </div>
@@ -377,24 +345,16 @@ function Results({
 function ShareSkeleton() {
   return (
     <main className="page-container py-s5" aria-busy="true">
-      <div className="skeleton mb-s3 h-10 w-1/2" />
+      <div className="skeleton mb-s3 h-10 w-2/3" />
       <div className="skeleton mb-s2 h-4 w-1/3" />
-      <div className="skeleton mb-s5 h-s5 w-40" />
-      <div className="grid grid-cols-1 gap-s4 min-[1440px]:grid-cols-12">
-        <div className="flex flex-col gap-s4 min-[1440px]:col-span-8">
-          {[0, 1, 2].map((index) => (
-            <div key={index} className="surface flex flex-col gap-s2 p-s4">
-              <div className="skeleton h-s2 w-1/4" />
-              <div className="skeleton h-s4 w-full" />
-              <div className="skeleton h-s4 w-2/3" />
-            </div>
-          ))}
-          <div className="skeleton h-64 w-full" />
+      <div className="skeleton mb-s5 h-5 w-40" />
+      {[0, 1, 2].map((index) => (
+        <div key={index} className="flex flex-col gap-s2 pt-s5">
+          <div className="skeleton h-s2 w-24" />
+          <div className="skeleton h-s4 w-full" />
+          <div className="skeleton h-s4 w-2/3" />
         </div>
-        <div className="hidden min-[1440px]:col-span-4 min-[1440px]:block">
-          <div className="skeleton h-48 w-full" />
-        </div>
-      </div>
+      ))}
     </main>
   );
 }
@@ -412,11 +372,6 @@ function StateShell({
 }) {
   return (
     <main className="page-container py-s5">
-      <div className="mb-s5 flex flex-wrap items-center gap-s2">
-        <span className="inline-flex min-h-11 items-center rounded-control border border-[var(--border-hairline)] px-s2 font-body text-caption uppercase text-ink">
-          Shared view
-        </span>
-      </div>
       <PageHeading title={title} caption={description} />
       <div className="flex min-h-[40vh] flex-col items-start justify-center gap-s3">
         {expired && (
@@ -434,7 +389,10 @@ function StateShell({
             Coba lagi
           </button>
         ) : (
-          <Link href="/" className="touch-44 inline-flex items-center rounded-control border border-[var(--border-hairline)] px-s3 font-display text-label font-semibold text-ink focus-ring">
+          <Link
+            href="/"
+            className="touch-44 inline-flex items-center rounded-control border border-[var(--border-hairline)] px-s3 font-display text-label font-semibold text-ink focus-ring"
+          >
             Kembali ke TanyaData
           </Link>
         )}
@@ -444,15 +402,14 @@ function StateShell({
 }
 
 /**
- * Halaman /share/[id]: enam section read-only, tanpa sidebar, composer, filter,
- * badge live, atau count-up (SHARE_PAGE_SPEC §1–§3). Satu-satunya interaksi:
- * scroll, klik sitasi, expand/collapse bukti, dan drawer sitasi di mobile.
+ * Halaman /share/[id]: brief read-only. Enam bagian digantikan oleh alur
+ * editorial: masthead, ringkasan, transkrip + bukti per jawaban, hasil visual,
+ * lalu footer.
  */
 export function SignalShareView({ id }: { id: string }) {
   const [state, setState] = useState<LoadState>('loading');
   const [snapshot, setSnapshot] = useState<ShareSnapshotView | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -492,19 +449,17 @@ export function SignalShareView({ id }: { id: string }) {
     };
   }, [id, attempt]);
 
-  // SHARE-01: bila tautan membawa hash #m-<messageId>, sorot & gulir ke bubble itu.
+  // Tautan ber-hash `#m-<messageId>`: gulir ke bubble itu (SHARE-01).
   useEffect(() => {
     if (state !== 'ready' || !snapshot?.focusMessageId) return;
     const el = document.getElementById(`m-${snapshot.focusMessageId}`);
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    (el as HTMLElement).style.outline = '2px solid var(--forest, #1f6f4a)';
-    (el as HTMLElement).style.outlineOffset = '8px';
-    (el as HTMLElement).style.borderRadius = '12px';
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    (el as HTMLElement).style.outline = '2px solid var(--color-lime, #C5D94B)';
+    (el as HTMLElement).style.outlineOffset = '10px';
   }, [state, snapshot]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  const openCitationDrawer = useCallback(() => setDrawerOpen(true), []);
 
   if (state === 'loading') return <ShareSkeleton />;
   if (state === 'notfound') {
@@ -534,85 +489,89 @@ export function SignalShareView({ id }: { id: string }) {
     );
   }
 
-  const showCitations = snapshot.includeCitations && snapshot.citations.length > 0;
+  const sourceCount = new Set(
+    snapshot.messages.flatMap((message) =>
+      message.citationIds
+        .map((id) => snapshot.citations.find((citation) => citation.id === id))
+        .filter((citation): citation is ShareCitation => Boolean(citation))
+        .map((citation) => citation.docTitle ?? citation.sourceId ?? citation.id),
+    ),
+  ).size;
 
   return (
-    <main className="animate-phrase-in page-container py-s5">
-      <div className="grid grid-cols-1 gap-s5 min-[1440px]:grid-cols-12">
-        <div className="flex min-w-0 flex-col gap-s5 min-[1440px]:col-span-8">
-          {/* 1. Header */}
-          <section aria-labelledby="share-title">
-            <div className="mb-s3 flex flex-wrap items-center gap-s2">
-              <span className="inline-flex min-h-11 items-center rounded-control border border-[var(--border-hairline)] px-s2 font-body text-caption uppercase text-ink">
-                Shared view
-              </span>
-              <span className="mono-meta">{stamp(snapshot.createdAt)}</span>
-            </div>
-            <PageHeading
-              title={snapshot.title ?? 'Sesi tanpa judul'}
-              caption={snapshot.title ? undefined : 'Judul tidak tersedia pada snapshot ini.'}
-            />
-            <IdentityBlock identity={snapshot.identity} />
-            {snapshot.kind === 'message' && snapshot.focusMessageId && (
-              <div className="surface mt-s3 p-s3">
-                <p className="font-body text-caption text-ink-72">
-                  Tautan ini menyorot satu jawaban tertentu. Seluruh percakapan tetap ditampilkan sebagai konteks.
-                </p>
-              </div>
-            )}
-            <SectionRule className="mt-s4" />
-          </section>
-
-          {/* 2. Ringkasan eksekutif: tidak dirender bila kosong. */}
-          {snapshot.summary && (
-            <section aria-labelledby="share-summary">
-              <h2 id="share-summary" className="mono-meta mb-s2">RINGKASAN EKSEKUTIF</h2>
-              <p className="max-w-[72ch] font-body text-body leading-relaxed text-ink">{snapshot.summary}</p>
-              <SectionRule className="mt-s4" />
-            </section>
-          )}
-
-          {/* 3. Pertanyaan → jawaban */}
-          <section aria-labelledby="share-transcript">
-            <h2 id="share-transcript" className="mono-meta mb-s3">PERTANYAAN & JAWABAN</h2>
-            <Transcript
-              messages={snapshot.messages}
-              citations={snapshot.citations}
-              includeCitations={snapshot.includeCitations}
-            />
-            <SectionRule className="mt-s4" />
-          </section>
-
-          {/* 4. Hasil visual: 9 tipe adaptif, count-up dimatikan. */}
-          <section aria-labelledby="share-results">
-            <h2 id="share-results" className="mono-meta mb-s3">HASIL VISUAL</h2>
-            <Results messages={snapshot.messages} onOpenCitation={openCitationDrawer} />
-            <SectionRule className="mt-s4 min-[1440px]:hidden" />
-          </section>
-        </div>
-
-        {/* 5. Sitasi: samping sticky di 1440, bawah di 1024, drawer di 390. */}
-        {showCitations && (
-          <div className="min-w-0 min-[1440px]:col-span-4 min-[1440px]:sticky min-[1440px]:top-s5 min-[1440px]:self-start">
-            <h2 className="mono-meta mb-s3">SITASI</h2>
-            <div className="hidden lg:block">
-              <CitationPanels citations={snapshot.citations} />
-            </div>
-            <CitationDrawer
-              citations={snapshot.citations}
-              open={drawerOpen}
-              onOpenChange={setDrawerOpen}
-            />
+    <main className="pb-s5">
+      {/* Masthead: identitas dokumen, bukan panel aplikasi. */}
+      <header className="bg-forest text-porcelain">
+        <div className="page-container py-s5">
+          <div className="flex items-center gap-s2">
+            <span className="h-2.5 w-2.5 rounded-full bg-lime" aria-hidden="true" />
+            <span className="font-display text-label text-porcelain">TanyaData</span>
           </div>
+          <h1 className="mt-s4 max-w-[24ch] font-display text-display text-porcelain">
+            {snapshot.title ?? 'Sesi tanpa judul'}
+          </h1>
+          <p className="mono-meta mt-s3 text-dark-muted">
+            {stamp(snapshot.createdAt)}
+            {sourceCount > 0 ? ` · ${sourceCount} sumber` : ''}
+            {snapshot.kind === 'message' ? ' · satu jawaban' : ''}
+          </p>
+          <div className="mt-s3">
+            <IdentityLine identity={snapshot.identity} />
+          </div>
+          {!snapshot.includeCitations && (
+            <p className="mt-s3 font-body text-caption text-dark-muted">
+              Sitasi disembunyikan oleh pembuat tautan ini.
+            </p>
+          )}
+        </div>
+      </header>
+
+      <div className="page-container">
+        {/* Ringkasan: lead paragraph, tanpa kartu. */}
+        {snapshot.summary && (
+          <section aria-labelledby="share-summary" className="pt-s5">
+            <h2 id="share-summary" className="mono-meta">
+              Ringkasan
+            </h2>
+            <p className="mt-s2 max-w-[68ch] font-display text-label leading-[1.6] text-ink">
+              {snapshot.summary}
+            </p>
+            <SectionRule className="mt-s5" />
+          </section>
         )}
+
+        {/* Transkrip + bukti per jawaban. */}
+        <section aria-labelledby="share-transcript">
+          <h2 id="share-transcript" className="sr-only">
+            Pertanyaan dan jawaban
+          </h2>
+          <Transcript
+            messages={snapshot.messages}
+            citations={snapshot.citations}
+            includeCitations={snapshot.includeCitations}
+          />
+          <SectionRule className="mt-s5" />
+        </section>
+
+        {/* Hasil visual. */}
+        <section aria-labelledby="share-results" className="pt-s5">
+          <h2 id="share-results" className="mono-meta">
+            Hasil visual
+          </h2>
+          <div className="mt-s3">
+            <Results messages={snapshot.messages} />
+          </div>
+        </section>
       </div>
 
-      {/* 6. Footer: satu baris, satu tautan keluar. */}
-      <footer className="mt-s5 flex flex-wrap items-center justify-between gap-s3 border-t border-[var(--border-hairline)] pt-s3">
+      <footer className="page-container mt-s5 flex flex-wrap items-center justify-between gap-s3 border-t border-[var(--border-hairline)] pt-s3">
         <div className="flex flex-wrap items-center gap-s3">
           <span className="font-body text-caption text-ink-72">dibagikan dari TanyaData</span>
-          <Link href="/" className="touch-44 inline-flex items-center font-body text-caption font-semibold text-forest underline-offset-2 hover:underline focus-ring">
-            Buka TanyaData
+          <Link
+            href="/"
+            className="touch-44 inline-flex items-center font-body text-caption font-semibold text-forest underline-offset-2 hover:underline focus-ring"
+          >
+            TanyaData
           </Link>
         </div>
         <span className="mono-meta">{stamp(snapshot.createdAt)}</span>

@@ -35,6 +35,10 @@ export type ShareCitation = {
   quote: string;
   documentIncluded: boolean;
   anchorId: string | null;
+  /** Id sumber dokumen (mis. `src_sop_trx_003`) — untuk label butir bukti. */
+  sourceId: string | null;
+  /** Nama dokumen yang terbaca oleh pengguna. */
+  docTitle: string | null;
 };
 
 export type ShareOutputType =
@@ -296,6 +300,8 @@ export function normalizeShareSnapshot(raw: unknown): ShareSnapshotView {
           quote: str(pick(c, 'quote', 'text', 'kutipan'), 'Potongan tidak tersedia'),
           documentIncluded: bool(pick(c, 'documentIncluded', 'document_included'), false),
           anchorId: nullableStr(pick(c, 'anchorId', 'anchor_id', 'deep_link')),
+          sourceId: nullableStr(pick(c, 'sourceId', 'source_id', 'docId', 'doc_id', 'doc')),
+          docTitle: nullableStr(pick(c, 'docTitle', 'doc_title', 'documentTitle', 'document_title')),
         });
         citationIds.push(id);
       }
