@@ -1,11 +1,14 @@
 /**
  * Verifikasi sitasi + share ber-hash di lingkungan deploy.
  *
- * Men Apekan 3 hal:
+ * Yang dicek:
  *  1. Marker [n] pada jawaban = NOMOR SITASI (harus <= jumlah `sources`).
- *     Marker yatim (claims tanpa sumber) = FAIL.
+ *     Marker yatim (klaim tanpa sumber) = FAIL.
  *  2. `POST /api/share` scope=message menghasilkan URL ber-hash `#m-<messageId>`.
  *  3. `DELETE /api/share/:id` mencabut link (GET berikutnya 404).
+ *
+ * Percakapan diberi attachment dokumen (seperti alur "Tanya dokumen ini" di UI)
+ * supaya jalur composer dokumen aktif — pertanyaan prosedural tanpa SQL.
  *
  * Jalankan: node scripts/verify-citation-share.mjs
  * Env opsional: QA_BASE_URL (default http://127.0.0.1:3000)
@@ -13,8 +16,7 @@
 
 const BASE = (process.env.QA_BASE_URL ?? 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const QUESTION = process.env.QA_QUESTION
-  ?? 'Prosedur eskalasi dimulai dengan mengklasifikasikan kegagalan berdasarkan kode. '
-     + 'Jika kegagalan melibatkan provider, apa tindakan standar dan kapan kasus di-eskalasi?';
+  ?? 'Apa prosedur standar saat transaksi gagal, dan kapan kasus perlu di-eskalasi ke tim lain?';
 
 let failures = 0;
 function check(ok, label, extra = '') {
@@ -36,7 +38,19 @@ async function api(path, init = {}) {
 const main = async () => {
   console.log(`BASE=${BASE}`);
 
-  // --- 1. buat percakapan + kirim pertanyaan ---------------------------
+  // --- 0. sumber dokumen untuk dilampirkan -----------------------------
+  const sourcesResponse = await api('/api/sources?limit=50');
+  const items = Array.isArray(sourcesResponse.body?.items) ? sourcesResponse.body.items : [];
+  const documents = items.filter((item) => item.kind === 'document');
+  if (!documents.length) {
+    console.log('FAIL  tidak ada dokumen untuk dilampirkan');
+    process.exit(1);
+  }
+  const preferred = documents.filter((doc) => /sop|kegagalan|transaksi|eskalasi|kebijakan|ketentuan/i.test(`${doc.id} ${doc.name}`));
+  const chosen = (preferred.length ? preferred : documents).slice(0, 3);
+  console.log(`dokumen dilampirkan: ${chosen.map((d) => d.id).join(', ')}`);
+
+  // --- 1. buat percakapan + lampirkan dokumen ---------------------------
   const created = await api('/api/conversations', {
     method: 'POST',
     body: JSON.stringify({ title: 'Verifikasi sitasi' }),
@@ -45,32 +59,49 @@ const main = async () => {
   const conversationId = created.body?.conversation?.id;
   if (!conversationId) return;
 
+  for (const doc of chosen) {
+    const attach = await api('/api/attachments', {
+      method: 'POST',
+      body: JSON.stringify({
+        datasetId: doc.id,
+        sourceId: doc.id,
+        name: doc.name,
+        activeInConversation: conversationId,
+      }),
+    });
+    check(attach.status === 201 || attach.status === 200, `lampirkan dokumen ${doc.id}`, `status=${attach.status}`);
+  }
+
+  // --- 2. kirim pertanyaan ---------------------------------------------
   const sent = await api(`/api/conversations/${conversationId}/messages`, {
     method: 'POST',
     body: JSON.stringify({ content: QUESTION }),
   });
   check(sent.status === 200, 'kirim pertanyaan', `status=${sent.status}`);
-  const answer = String(sent.body?.answer ?? sent.body?.content ?? '');
-  const sources = Array.isArray(sent.body?.sources) ? sent.body.sources : [];
-  console.log(`\n--- jawaban (${answer.length} karakter) ---\n${answer.slice(0, 900)}\n`);
-  console.log(`jumlah sources = ${sources.length}`);
 
-  // --- 2. marker [n] harus <= jumlah sources ---------------------------
+  const message = sent.body?.message ?? sent.body ?? {};
+  const answer = String(message.answer ?? message.content ?? '');
+  const sources = Array.isArray(message.sources) ? message.sources : [];
+  console.log(`\n--- jawaban (${answer.length} karakter) ---\n${answer.slice(0, 1200)}\n`);
+  console.log(`jumlah sources = ${sources.length}`);
+  console.log(`guardrail = ${message.guardrail ? JSON.stringify(message.guardrail) : 'tidak ada'}`);
+  console.log(`meta = ${JSON.stringify(message.meta ?? {}).slice(0, 400)}`);
+
+  // --- 3. marker [n] harus <= jumlah sources ---------------------------
   const markers = [...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
   const unique = [...new Set(markers)].sort((a, b) => a - b);
   console.log(`marker ditemukan = [${unique.join(', ')}]`);
   const orphans = unique.filter((n) => n < 1 || n > sources.length);
   check(markers.length > 0, 'jawaban punya marker [n]');
-  check(orphans.length === 0, 'tidak ada marker yatim (claims tanpa sumber)', orphans.length ? `yatim=${orphans.join(',')}` : `max=${unique[unique.length - 1]} <= ${sources.length}`);
+  check(orphans.length === 0, 'tidak ada marker yatim (claims tanpa sumber)',
+    orphans.length ? `YATIM=${orphans.join(',')}` : `max=${unique[unique.length - 1]} <= ${sources.length}`);
   unique.forEach((n) => {
     const src = sources[n - 1];
     console.log(`   [${n}] -> ${src ? `${src.docTitle ?? src.sourceId} | ${src.section ?? '-'} | hlm ${src.page ?? '-'}` : 'TIDAK ADA SUMBER'}`);
   });
 
-  // --- 3. share scope=message -> URL ber-hash --------------------------
-  const messages = await api(`/api/conversations/${conversationId}`);
-  const assistant = (messages.body?.messages ?? []).filter((m) => m.role === 'assistant').pop();
-  const messageId = assistant?.id;
+  // --- 4. share scope=message -> URL ber-hash --------------------------
+  const messageId = message.id;
   check(Boolean(messageId), 'pesan asisten tersedia untuk di-share', `id=${messageId ?? '-'}`);
 
   if (messageId) {
